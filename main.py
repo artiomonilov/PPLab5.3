@@ -2,33 +2,48 @@ import sys
 import os
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QFileDialog, QMessageBox
 
+try:
+    import sysv_ipc
+except ImportError:
+    print("Warning: sysv_ipc module not found. IPC functionality will be mocked or disabled on Windows without WSL.")
+    sysv_ipc = None
+
 class App(QWidget):
     def __init__(self):
         super().__init__()
+        self.msg_queue = None
         self.initUI()
         
     def initUI(self):
         self.setWindowTitle('Text to HTML Converter')
-        self.resize(400, 100)
+        self.resize(500, 150)
         
         layout = QVBoxLayout()
         
         file_layout = QHBoxLayout()
         self.path_input = QLineEdit()
-        self.path_input.setPlaceholderText("Select a text file...")
+        self.path_input.setPlaceholderText("Select a text file (e.g., input.txt)")
         self.browse_btn = QPushButton("Browse")
         self.browse_btn.clicked.connect(self.browse_file)
         
         file_layout.addWidget(self.path_input)
         file_layout.addWidget(self.browse_btn)
         
-        self.upload_btn = QPushButton("Upload")
+        self.upload_btn = QPushButton("Upload & Send to C")
         self.upload_btn.clicked.connect(self.upload_file)
         
         layout.addLayout(file_layout)
         layout.addWidget(self.upload_btn)
         
         self.setLayout(layout)
+        
+        if sysv_ipc is not None:
+            try:
+                # We use key = 1234 as in the C application (ftok fallback)
+                self.msg_queue = sysv_ipc.MessageQueue(1234, sysv_ipc.IPC_CREAT)
+            except Exception as e:
+                print("MessageQueue initialization failed.", e)
+                self.msg_queue = None
         
     def browse_file(self):
         options = QFileDialog.Options()
@@ -37,31 +52,30 @@ class App(QWidget):
             self.path_input.setText(file_path)
             
     def text_to_html(self, content):
-        lines = content.strip().split('\n')
+        lines = [line.strip() for line in content.split('\n') if line.strip()]
         if not lines:
             return ""
             
-        html = "<html>\n<head>\n<title>Converted document</title>\n</head>\n<body>\n"
+        html_parts = []
+        html_parts.append("<html>")
+        html_parts.append("<head><title>Converted Output</title></head>")
+        html_parts.append("<body>")
         
-        # Assume first non-empty line is the title
-        title_added = False
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            if not title_added:
-                html += f"<h1>{line}</h1>\n"
-                title_added = True
-            else:
-                html += f"<p>{line}</p>\n"
+        # Determine title (the first line) and paragraphs (the rest)
+        if len(lines) > 0:
+            html_parts.append(f"<h1>{lines[0]}</h1>")
+            for line in lines[1:]:
+                html_parts.append(f"<p>{line}</p>")
                 
-        html += "</body>\n</html>"
-        return html
+        html_parts.append("</body>")
+        html_parts.append("</html>")
+        
+        return "\n".join(html_parts)
 
     def upload_file(self):
         file_path = self.path_input.text()
         if not os.path.exists(file_path):
-            QMessageBox.critical(self, "Error", "File does not exist")
+            QMessageBox.critical(self, "Error", "Selected file does not exist.")
             return
             
         try:
@@ -69,12 +83,17 @@ class App(QWidget):
                 content = f.read()
                 
             html_content = self.text_to_html(content)
-            # To be implemented: sending via Message Queue
-            print(f"Generated HTML:\n{html_content}")
-            QMessageBox.information(self, "Success", "File converted successfully. (Message Queue not yet implemented)")
+            
+            # Send message via Message Queue
+            # msg type = 1
+            if self.msg_queue:
+                self.msg_queue.send(html_content.encode('utf-8'), type=1)
+                QMessageBox.information(self, "Success", "File processed and sent to the C application via Message Queue!")
+            else:
+                QMessageBox.warning(self, "Warning", "Message Queue not available. HTML generated:\n" + html_content[:200] + "...")
             
         except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            QMessageBox.critical(self, "Error", f"Failed to process file: {str(e)}")
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
