@@ -2,16 +2,9 @@ import sys
 import os
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QFileDialog, QMessageBox
 
-try:
-    import sysv_ipc
-except ImportError:
-    print("Warning: sysv_ipc module not found. IPC functionality will be mocked or disabled on Windows without WSL.")
-    sysv_ipc = None
-
 class App(QWidget):
     def __init__(self):
         super().__init__()
-        self.msg_queue = None
         self.initUI()
         
     def initUI(self):
@@ -36,14 +29,6 @@ class App(QWidget):
         layout.addWidget(self.upload_btn)
         
         self.setLayout(layout)
-        
-        if sysv_ipc is not None:
-            try:
-                # We use key = 1234 as in the C application (ftok fallback)
-                self.msg_queue = sysv_ipc.MessageQueue(1234, sysv_ipc.IPC_CREAT)
-            except Exception as e:
-                print("MessageQueue initialization failed.", e)
-                self.msg_queue = None
         
     def browse_file(self):
         options = QFileDialog.Options()
@@ -84,13 +69,15 @@ class App(QWidget):
                 
             html_content = self.text_to_html(content)
             
-            # Send message via Message Queue
-            # msg type = 1
-            if self.msg_queue:
-                self.msg_queue.send(html_content.encode('utf-8'), type=1)
-                QMessageBox.information(self, "Success", "File processed and sent to the C application via Message Queue!")
-            else:
-                QMessageBox.warning(self, "Warning", "Message Queue not available. HTML generated:\n" + html_content[:200] + "...")
+            # Send message via Windows Named Pipe (acting as Message Queue)
+            pipe_name = r'\\.\pipe\html_msg_queue'
+            
+            try:
+                with open(pipe_name, 'w', encoding='utf-8') as pipe:
+                    pipe.write(html_content)
+                QMessageBox.information(self, "Success", "File processed and sent to the C application via Named Pipe!")
+            except FileNotFoundError:
+                QMessageBox.warning(self, "Warning", "Coada de mesaje e indisponibilă. Ai pornit aplicația C (receiver.exe)?\n\nHTML Generat:\n" + html_content[:200] + "...")
             
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to process file: {str(e)}")
