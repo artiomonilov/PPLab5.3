@@ -8,22 +8,21 @@ class App(QWidget):
         self.initUI()
         
     def initUI(self):
-        self.setWindowTitle('Text to HTML Converter - SETUP')
+        self.setWindowTitle('Text to HTML Converter')
         self.resize(500, 150)
         
         layout = QVBoxLayout()
         
-        # UI pentru selectarea fișierului
         file_layout = QHBoxLayout()
         self.path_input = QLineEdit()
-        self.path_input.setPlaceholderText("Alege un fișier text...")
+        self.path_input.setPlaceholderText("Alege un fisier text...")
         self.browse_btn = QPushButton("Browse")
         self.browse_btn.clicked.connect(self.browse_file)
         
         file_layout.addWidget(self.path_input)
         file_layout.addWidget(self.browse_btn)
         
-        self.upload_btn = QPushButton("Upload & Converteste (De implementat)")
+        self.upload_btn = QPushButton("Upload")
         self.upload_btn.clicked.connect(self.upload_file)
         
         layout.addLayout(file_layout)
@@ -32,7 +31,7 @@ class App(QWidget):
         self.setLayout(layout)
         
     def browse_file(self):
-        """ Funcționalitatea gata făcută de căutare a fișierului pe disc """
+        """ Functionalitatea gata facuta de cautare a fisierului pe disc """
         options = QFileDialog.Options()
         file_path, _ = QFileDialog.getOpenFileName(self, "Select Text File", "", "Text Files (*.txt);;All Files (*)", options=options)
         if file_path:
@@ -42,15 +41,12 @@ class App(QWidget):
         file_path = self.path_input.text()
         
         if not os.path.exists(file_path):
-            QMessageBox.warning(self, "Avertisment", "Te rog selectează un fișier valid.")
+            QMessageBox.warning(self, "Avertisment", "Te rog selecteaza un fisier valid.")
             return
 
-        print(f"Fișier selectat: {file_path}")
-        # TODO: Citește conținutul fișierului text
-        # TODO: Convertește conținutul în format HTML (Titlu și Paragrafe)
-        # TODO: Inițializează coada de mesaje și transmite conținutul HTML aplicației C
+        print(f"Fisier selectat: {file_path}")
 
-        QMessageBox.information(self, "Procesare", "Aici trebuie scrisă logica de conversie HTML și trimitere IPC (Mesaje).")
+        QMessageBox.information(self, "Procesare", "Aici trebuie scrisa logica de conversie HTML si trimitere IPC (Mesaje).")
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
