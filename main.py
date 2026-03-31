@@ -2,9 +2,16 @@ import sys
 import os
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QFileDialog, QMessageBox
 
+try:
+    import sysv_ipc
+except ImportError:
+    print("Warning: sysv_ipc este necesar pentru System V Message Queues. Folosește WSL/Linux.")
+    sysv_ipc = None
+
 class App(QWidget):
     def __init__(self):
         super().__init__()
+        self.msg_queue = None
         self.initUI()
         
     def initUI(self):
@@ -15,20 +22,28 @@ class App(QWidget):
         
         file_layout = QHBoxLayout()
         self.path_input = QLineEdit()
-        self.path_input.setPlaceholderText("Select a text file (e.g., input.txt)")
+        self.path_input.setPlaceholderText("Selectează un fișier text (ex: input.txt)")
         self.browse_btn = QPushButton("Browse")
         self.browse_btn.clicked.connect(self.browse_file)
         
         file_layout.addWidget(self.path_input)
         file_layout.addWidget(self.browse_btn)
         
-        self.upload_btn = QPushButton("Upload & Send to C")
+        self.upload_btn = QPushButton("Upload & Send to C via Queue")
         self.upload_btn.clicked.connect(self.upload_file)
         
         layout.addLayout(file_layout)
         layout.addWidget(self.upload_btn)
         
         self.setLayout(layout)
+        
+        if sysv_ipc is not None:
+            try:
+                # Folosim key = 1234, cum e definit în aplicația C
+                self.msg_queue = sysv_ipc.MessageQueue(1234, sysv_ipc.IPC_CREAT)
+            except Exception as e:
+                print("Eroare la crearea cozii de mesaje:", e)
+                self.msg_queue = None
         
     def browse_file(self):
         options = QFileDialog.Options()
@@ -46,9 +61,10 @@ class App(QWidget):
         html_parts.append("<head><title>Converted Output</title></head>")
         html_parts.append("<body>")
         
-        # Determine title (the first line) and paragraphs (the rest)
+        # Titlul este considerat prima linie
         if len(lines) > 0:
             html_parts.append(f"<h1>{lines[0]}</h1>")
+            # Paragrafele sunt considerate restul liniilor
             for line in lines[1:]:
                 html_parts.append(f"<p>{line}</p>")
                 
@@ -60,7 +76,7 @@ class App(QWidget):
     def upload_file(self):
         file_path = self.path_input.text()
         if not os.path.exists(file_path):
-            QMessageBox.critical(self, "Error", "Selected file does not exist.")
+            QMessageBox.critical(self, "Error", "Fișierul selectat nu există.")
             return
             
         try:
@@ -69,18 +85,15 @@ class App(QWidget):
                 
             html_content = self.text_to_html(content)
             
-            # Send message via Windows Named Pipe (acting as Message Queue)
-            pipe_name = r'\\.\pipe\html_msg_queue'
-            
-            try:
-                with open(pipe_name, 'w', encoding='utf-8') as pipe:
-                    pipe.write(html_content)
-                QMessageBox.information(self, "Success", "File processed and sent to the C application via Named Pipe!")
-            except FileNotFoundError:
-                QMessageBox.warning(self, "Warning", "Coada de mesaje e indisponibilă. Ai pornit aplicația C (receiver.exe)?\n\nHTML Generat:\n" + html_content[:200] + "...")
+            # Trimiterea mesajului via Coadă de Mesaje (System V Message Queue)
+            if self.msg_queue:
+                self.msg_queue.send(html_content.encode('utf-8'), type=1)
+                QMessageBox.information(self, "Success", "Fișier parsat și trimis aplicației C prin UNIX Message Queue!")
+            else:
+                QMessageBox.warning(self, "Warning", "Coada de mesaje nu există. Instalează pachetul 'sysv_ipc' și rulează din Ubuntu/WSL.\n\nHTML:\n" + html_content[:150] + "...")
             
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to process file: {str(e)}")
+            QMessageBox.critical(self, "Error", f"Eroare: {str(e)}")
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
