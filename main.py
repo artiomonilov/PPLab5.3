@@ -2,11 +2,29 @@ import sys
 import os
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QFileDialog, QMessageBox
 
+try:
+    import sysv_ipc
+except ImportError:
+    sysv_ipc = None
+    print("Avertisment: Modulul 'sysv_ipc' nu este instalat sau este incompatibil (necesita Linux/WSL). Trimiterea mesajelor va fi simulata.")
+
 class App(QWidget):
     def __init__(self):
         super().__init__()
+        self.msg_queue = None
         self.initUI()
+        self.init_ipc()
         
+    def init_ipc(self):
+        """ Inițializează coada de mesaje System V """
+        if sysv_ipc is not None:
+            try:
+                # Folosim cheia 1234, pe care o vom prelua si in C
+                self.msg_queue = sysv_ipc.MessageQueue(1234, sysv_ipc.IPC_CREAT)
+                print("Coada de mesaje a fost initializata (Key: 1234).")
+            except Exception as e:
+                print(f"Eroare la crearea cozii de mesaje: {e}")
+                
     def initUI(self):
         self.setWindowTitle('Text to HTML Converter')
         self.resize(500, 150)
@@ -71,10 +89,16 @@ class App(QWidget):
             print(html_content)
             print("--------------------")
 
-            QMessageBox.information(self, "Pasul 1 Complet", "Fisierul a fost citit si convertit in HTML. Urmeaza trimiterea prin Coada de Mesaje!")
+            # Pasul 2: Trimiterea mesajului prin Queue
+            if self.msg_queue is not None:
+                # Trimitem ca bytes (cu type=1, cum se obisnuieste in cozile System V)
+                self.msg_queue.send(html_content.encode('utf-8'), type=1)
+                QMessageBox.information(self, "Succes", "Fisierul a fost convertit si mesajul HTML a fost trimis via IPC!")
+            else:
+                QMessageBox.warning(self, "Avertisment", "Convertit cu succes, DAR coada de mesaje e indisponibila (nu suntem pe Linux/WSL).")
 
         except Exception as e:
-            QMessageBox.critical(self, "Eroare", f"Eroare la citire/conversie: {str(e)}")
+            QMessageBox.critical(self, "Eroare", f"Eroare la procesare: {str(e)}")
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
