@@ -1,75 +1,84 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
-// #include <regex.h> // POSIX regex is not natively available on all Windows compilers
-// Pentru compatibilitate pe Windows, limitam regexul la strstr deoarece GCC/MinGW-ul instalat poate sa nu il contina direct.
+#include <sys/types.h>
+#include <sys/ipc.h>
+#include <sys/msg.h>
+#include <regex.h>
 
 #define MAX_SIZE 8192
 
-int validate_html(const char* content) {
-    // Validare simpla ("regex-like") pentru compatibilitate cu Windows C
-    if (strstr(content, "<html>") != NULL && 
-        strstr(content, "<body>") != NULL && 
-        strstr(content, "<h1>") != NULL) {
-        return 1; // Valid
-    }
-    return 0; // Invalid
-}
+// Structura pentru coada de mesaje
+struct msg_buffer {
+    long msg_type;
+    char msg_text[MAX_SIZE];
+} message;
 
 int main() {
-    HANDLE hPipe;
-    char buffer[MAX_SIZE];
-    DWORD dwRead;
+    key_t key;
+    int msgid;
 
-    // Folosim Named Pipes în loc de <sys/ipc.h> pentru o coadă de mesaje nativă pe Windows
-    hPipe = CreateNamedPipeA(
-        "\\\\.\\pipe\\html_msg_queue",
-        PIPE_ACCESS_INBOUND,
-        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-        1,
-        MAX_SIZE,
-        MAX_SIZE,
-        0,
-        NULL
-    );
+    // Generam o cheie unica (compatibila cu aplicatia Python)
+    key = 1234;
 
-    if (hPipe == INVALID_HANDLE_VALUE) {
-        printf("Error: Could not create named pipe. Error code: %lu\n", GetLastError());
-        return 1;
+    // Cream/Accesăm coada de mesaje
+    msgid = msgget(key, 0666 | IPC_CREAT);
+    if (msgid == -1) {
+        perror("msgget error - Message Queues require Linux/WSL environement");
+        exit(EXIT_FAILURE);
     }
 
-    printf("Aplicația C așteaptă un mesaj în coada de mesaje Pipe...\n");
+    printf("Aplicația C așteaptă un mesaj în coada de mesaje (System V)...\n");
 
-    // Așteaptă conectarea aplicației Python și primirea mesajului
-    if (ConnectNamedPipe(hPipe, NULL) != FALSE) {
-        if (ReadFile(hPipe, buffer, MAX_SIZE - 1, &dwRead, NULL) != FALSE) {
-            buffer[dwRead] = '\0';
-            printf("HTML recepționat (lungime %lu).\n", dwRead);
+    // Așteptăm să primim mesajul
+    if (msgrcv(msgid, &message, sizeof(message.msg_text), 1, 0) == -1) {
+        perror("msgrcv error");
+        exit(EXIT_FAILURE);
+    }
 
-            // Validare
-            printf("Se validează conținutul...\n");
-            
-            if (validate_html(buffer)) {
-                printf("Validare Regex/Tag-uri: MATCHED!\n");
-                
-                // Scriere in fisier
-                FILE *fp = fopen("output.html", "w");
-                if (fp != NULL) {
-                    fputs(buffer, fp);
-                    fclose(fp);
-                    printf("Salvat cu succes în output.html\n");
-                } else {
-                    perror("Eroare la deschiderea fișierului");
-                }
-            } else {
-                printf("Validare Regex/Tag-uri: NO MATCH (structură invalidă)\n");
-            }
+    printf("HTML recepționat (lungime %zu).\n", strlen(message.msg_text));
+
+    // Validare utilizând librăria standard POSIX Regex (#include <regex.h>)
+    printf("Se validează conținutul cu Regex...\n");
+    
+    regex_t regex;
+    int reti;
+
+    // Compilarea expresiei regulate: cel putin un tag <h1> si <p> prezente (simplificat)
+    const char* pattern = "(<h1>.*</h1>.*<p>.*</p>)";
+    reti = regcomp(&regex, pattern, REG_EXTENDED | REG_ICASE | REG_NEWLINE);
+    if (reti) {
+        fprintf(stderr, "Eroare la compilarea regex-ului.\n");
+        exit(1);
+    }
+
+    // Executare expresie regulata
+    reti = regexec(&regex, message.msg_text, 0, NULL, 0);
+    if (!reti) {
+        printf("Validare Regex: MATCHED! (Structura HTML valabilă).\n");
+        
+        // Scriere fisiere conform cerintei
+        FILE *fp = fopen("output.html", "w");
+        if (fp != NULL) {
+            fputs(message.msg_text, fp);
+            fclose(fp);
+            printf("Fișier salvat cu succes în output.html\n");
+        } else {
+            perror("Eroare la deschiderea fișierului de ieșire");
         }
+    } else if (reti == REG_NOMATCH) {
+        printf("Validare Regex: NO MATCH (Conținutul nu respectă structura).\n");
+    } else {
+        char msgbuf[100];
+        regerror(reti, &regex, msgbuf, sizeof(msgbuf));
+        fprintf(stderr, "Eroare la executia regex: %s\n", msgbuf);
     }
 
-    DisconnectNamedPipe(hPipe);
-    CloseHandle(hPipe);
+    // Eliberarea memoriei regex
+    regfree(&regex);
+
+    // Distrugerea cozii de mesaje
+    msgctl(msgid, IPC_RMID, NULL);
 
     return 0;
 }
