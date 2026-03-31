@@ -44,10 +44,8 @@ class App(QWidget):
             
         html_parts = ["<html>\n<head><title>Document Convertit</title></head>\n<body>\n"]
         
-        # Prima linie devine Titlu
         html_parts.append(f"  <h1>{lines[0]}</h1>\n")
         
-        # Restul liniilor devin paragrafe
         for line in lines[1:]:
             html_parts.append(f"  <p>{line}</p>\n")
             
@@ -65,11 +63,9 @@ class App(QWidget):
         print(f"Fisier selectat: {file_path}")
 
         try:
-            # 1. Citirea fisierului text
             with open(file_path, 'r', encoding='utf-8') as f:
                 content = f.read()
             
-            # 2. Conversia in HTML
             html_content = self.text_to_html(content)
             print("--- HTML Generat ---")
             print(html_content)
