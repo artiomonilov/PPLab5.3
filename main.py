@@ -16,10 +16,8 @@ class App(QWidget):
         self.init_ipc()
         
     def init_ipc(self):
-        """ Inițializează coada de mesaje System V """
         if sysv_ipc is not None:
             try:
-                # Folosim cheia 1234, pe care o vom prelua si in C
                 self.msg_queue = sysv_ipc.MessageQueue(1234, sysv_ipc.IPC_CREAT)
                 print("Coada de mesaje a fost initializata (Key: 1234).")
             except Exception as e:
@@ -49,7 +47,6 @@ class App(QWidget):
         self.setLayout(layout)
         
     def browse_file(self):
-        """ Functionalitatea gata facuta de cautare a fisierului pe disc """
         options = QFileDialog.Options()
         file_path, _ = QFileDialog.getOpenFileName(self, "Select Text File", "", "Text Files (*.txt);;All Files (*)", options=options)
         if file_path:
@@ -89,9 +86,7 @@ class App(QWidget):
             print(html_content)
             print("--------------------")
 
-            # Pasul 2: Trimiterea mesajului prin Queue
             if self.msg_queue is not None:
-                # Trimitem ca bytes (cu type=1, cum se obisnuieste in cozile System V)
                 self.msg_queue.send(html_content.encode('utf-8'), type=1)
                 QMessageBox.information(self, "Succes", "Fisierul a fost convertit si mesajul HTML a fost trimis via IPC!")
             else:
